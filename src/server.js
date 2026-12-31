@@ -27,5 +27,5 @@ const handler = createHandler({
     origin: process.env.CONSOLE_ORIGIN.replace(/\/+$/, ''),
   },
 });
-const port = Number(process.env.PORT || 3100);
+const port = Number(process.env.PORT || 3190);
 http.createServer(handler).listen(port, '127.0.0.1', () => console.log(`console listening on 127.0.0.1:${port}`));
