@@ -5,14 +5,8 @@ const http = require('node:http');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { createHandler } = require('../src/app');
-const { codeAt, base32Encode } = require('../src/totp');
 
-const SECRET = base32Encode(Buffer.from('12345678901234567890'));
 const ORIGIN = 'http://hrms.test';
-
-test('TOTP matches the RFC 6238 vector', () => {
-  assert.strictEqual(codeAt(SECRET, Math.floor(59 / 30)), '287082');
-});
 
 async function setup() {
   const accessLog = [];
@@ -30,30 +24,28 @@ async function setup() {
     findTarget: async (id) => targets[id] || null,
     recordAccess: async (r) => accessLog.push(r),
   };
-  const server = http.createServer(createHandler({ db, config: { jwtSecret: 's', adminEmail: admin.email, totpSecret: SECRET, origin: ORIGIN } }));
+  const server = http.createServer(createHandler({ db, config: { jwtSecret: 's', adminEmail: admin.email, origin: ORIGIN } }));
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const url = `http://127.0.0.1:${server.address().port}`;
   const post = (path, form, cookie = '', origin = ORIGIN) =>
     fetch(url + path, { method: 'POST', redirect: 'manual', headers: { origin, cookie }, body: new URLSearchParams(form) });
-  const code = () => codeAt(SECRET, Math.floor(Date.now() / 30000));
-  const signIn = () => post('/console/login', { email: admin.email, password: 'pw', code: code() });
-  return { server, url, post, code, signIn, accessLog };
+  const signIn = () => post('/console/login', { email: admin.email, password: 'pw' });
+  return { server, url, post, signIn, accessLog };
 }
 
-test('sign-in needs the right password, code and origin, and a code works once', async (t) => {
-  const { server, post, code, signIn } = await setup();
+test('sign-in needs the right email, password and origin', async (t) => {
+  const { server, post, signIn } = await setup();
   t.after(() => server.close());
-  assert.strictEqual((await post('/console/login', { email: 'root@x.test', password: 'no', code: code() })).status, 401);
-  assert.strictEqual((await post('/console/login', { email: 'root@x.test', password: 'pw', code: '000000' })).status, 401);
+  assert.strictEqual((await post('/console/login', { email: 'root@x.test', password: 'no' })).status, 401);
+  assert.strictEqual((await post('/console/login', { email: 'other@x.test', password: 'pw' })).status, 401);
   assert.strictEqual((await post('/console/login', {}, '', 'http://evil.test')).status, 403);
   assert.strictEqual((await signIn()).status, 303);
-  assert.strictEqual((await signIn()).status, 401);
 });
 
 test('repeated failures are locked out', async (t) => {
   const { server, post, signIn } = await setup();
   t.after(() => server.close());
-  for (let i = 0; i < 5; i++) await post('/console/login', { email: 'root@x.test', password: 'no', code: '000000' });
+  for (let i = 0; i < 5; i++) await post('/console/login', { email: 'root@x.test', password: 'no' });
   assert.strictEqual((await signIn()).status, 429);
 });
 
@@ -82,7 +74,7 @@ test('entering a company admin issues a logged, 30 minute HRMS session', async (
 test('nothing is reachable without signing in', async (t) => {
   const { server, url, post, accessLog } = await setup();
   t.after(() => server.close());
-  assert.ok((await (await fetch(url + '/console')).text()).includes('6-digit code'));
+  assert.ok((await (await fetch(url + '/console')).text()).includes('Master login'));
   assert.strictEqual((await post('/console/enter', { userId: 'ok' })).headers.get('location'), '/console');
   assert.strictEqual(accessLog.length, 0);
 });

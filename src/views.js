@@ -26,7 +26,6 @@ const loginPage = (error) => page(`
   ${error ? `<p class="error">${esc(error)}</p>` : ''}
   <label>Super admin email<input name="email" type="email" required autocomplete="username"></label>
   <label>Password<input name="password" type="password" required autocomplete="current-password"></label>
-  <label>6-digit code<input name="code" inputmode="numeric" pattern="\\d{6}" required autocomplete="one-time-code"></label>
   <button>Sign in</button>
 </form>`);
 

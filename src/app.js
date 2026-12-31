@@ -2,7 +2,6 @@
 const crypto = require('node:crypto');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const { verifyTotp } = require('./totp');
 const { loginPage, dashboardPage, blockedReason, page, esc } = require('./views');
 
 const CONSOLE_TTL_MS = 15 * 60 * 1000;
@@ -13,7 +12,6 @@ const LOCK_MS = 15 * 60 * 1000;
 function createHandler({ db, config }) {
   const sessions = new Map(); // id -> { admin, csrf, expires }
   const failures = new Map(); // ip -> { count, at }
-  let lastTotpStep = 0; // a code works only once
   const secure = config.origin.startsWith('https://') ? '; Secure' : '';
   const consoleCookie = (value, maxAge) =>
     `console_session=${value}; Path=/console; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${secure}`;
@@ -61,14 +59,12 @@ function createHandler({ db, config }) {
     const email = (form.email || '').trim().toLowerCase();
     const admin = email === config.adminEmail.toLowerCase() ? await db.findSuperAdmin(email) : null;
     const passwordOk = admin ? await bcrypt.compare(form.password || '', admin.passwordHash) : false;
-    const step = verifyTotp(config.totpSecret, form.code);
-    if (!passwordOk || step === null || step <= lastTotpStep) {
+    if (!passwordOk) {
       const recent = f && Date.now() - f.at < LOCK_MS ? f.count : 0;
       failures.set(ip, { count: recent + 1, at: Date.now() });
       console.warn(`console: failed sign-in from ${ip}`);
       return send(res, 401, loginPage('Sign-in failed.'));
     }
-    lastTotpStep = step;
     failures.delete(ip);
     const id = crypto.randomBytes(32).toString('hex');
     sessions.set(id, {
